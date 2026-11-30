@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#13241f" />
+    <meta name="description" content="A live Three.js habitat for observing flocking, fatigue, and flight." />
+    <title>Boids Sim · Bird Flocking Simulator</title>
+  </head>
+  <body>
+    <div class="app">
+      <header class="masthead">
+        <div class="identity">
+          <div class="mark" aria-hidden="true"><i></i><i></i></div>
+          <div>
+            <p class="eyebrow">Bird behavior simulator</p>
+            <h1>Boids Sim</h1>
+          </div>
+        </div>
+        <div class="actions">
+          <button class="button" id="reset" type="button"><span class="reset-icon" aria-hidden="true">↻</span> Reset</button>
+          <button class="button button-primary" id="pause" type="button">
+            <span class="play-icon" aria-hidden="true"></span><span id="pause-label">Pause</span>
+          </button>
+        </div>
+      </header>
+
+      <main class="workspace">
+        <section class="observation" aria-labelledby="habitat-title">
+          <div class="habitat" id="habitat">
+            <canvas id="scene" aria-label="Three-dimensional habitat with animated flocks of birds"></canvas>
+            <div class="habitat-top">
+              <div class="scene-heading">
+                <h2 id="habitat-title">The wetland</h2>
+                <p>Boids habitat</p>
+              </div>
+              <div class="scene-clock">
+                <span id="run-state"><i aria-hidden="true"></i><span id="run-label">Running</span></span>
+                <time id="clock">00:00</time>
+              </div>
+            </div>
+            <p class="scene-tip"><span class="pointer-icon" aria-hidden="true"></span><span id="disturbance-tip">Move near a resting bird to startle it.</span></p>
+            <span class="disturbance-ring" id="disturbance-ring" aria-hidden="true" hidden></span>
+            <p class="scene-error" id="scene-error" role="alert" hidden>Boids Sim needs WebGL 2 to render the habitat. Try a browser with hardware acceleration enabled.</p>
+          </div>
+
+          <div class="readout" aria-label="Live bird counts">
+            <div class="flock-card" id="flock-0">
+              <h3><i class="swatch swallows" aria-hidden="true"></i> Swallows</h3>
+              <dl><div><dt>In flight</dt><dd data-count="flying">80</dd></div><div><dt>Landing</dt><dd data-count="landing">0</dd></div><div><dt>Resting</dt><dd data-count="resting">0</dd></div></dl>
+            </div>
+            <div class="flock-card" id="flock-1">
+              <h3><i class="swatch starlings" aria-hidden="true"></i> Starlings <span id="flock-off" hidden>Off</span></h3>
+              <dl><div><dt>In flight</dt><dd data-count="flying">50</dd></div><div><dt>Landing</dt><dd data-count="landing">0</dd></div><div><dt>Resting</dt><dd data-count="resting">0</dd></div></dl>
+            </div>
+          </div>
+        </section>
+
+        <aside class="controls" aria-labelledby="controls-title">
+          <header class="panel-heading"><h2 id="controls-title">Field controls</h2><p>Adjust the simulation as it runs.</p></header>
+          <div class="features">
+            <label class="feature">
+              <span><strong>Energy &amp; resting</strong><small>Birds land when tired.</small></span>
+              <input id="energy" type="checkbox" role="switch" checked />
+            </label>
+            <label class="feature">
+              <span><strong>Second flock</strong><small>Add the starlings.</small></span>
+              <input id="secondFlock" type="checkbox" role="switch" checked />
+            </label>
+          </div>
+          <div class="tabs" role="tablist" aria-label="Field settings">
+            <button id="flocking-tab" type="button" role="tab" aria-selected="true" aria-controls="flocking-panel">Flocking</button>
+            <button id="energy-tab" type="button" role="tab" aria-selected="false" aria-controls="energy-panel" tabindex="-1">Energy</button>
+          </div>
+          <div class="tuning">
+            <div id="flocking-panel" role="tabpanel" aria-labelledby="flocking-tab" tabindex="0">
+              <div class="control-group" id="populations"><h3>Population</h3></div>
+              <div class="control-group" id="steering"><h3>Flight rules</h3></div>
+            </div>
+            <div id="energy-panel" role="tabpanel" aria-labelledby="energy-tab" tabindex="0" hidden>
+              <div class="control-group" id="fatigue"><h3>Fatigue &amp; recovery</h3></div>
+              <div class="control-group" id="interaction"><h3>Disturbance</h3></div>
+            </div>
+          </div>
+          <form class="seed-form" id="seed-form">
+            <label for="seed">Simulation seed</label>
+            <div><input id="seed" type="text" inputmode="numeric" pattern="[0-9]+" maxlength="10" required autocomplete="off" value="2411" /><button class="button" type="submit">Apply</button></div>
+          </form>
+        </aside>
+      </main>
+      <footer class="footer"><span>Live agent-based simulation</span><span>60 Hz simulation step</span></footer>
+    </div>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
