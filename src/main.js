@@ -1,8 +1,13 @@
+import { inject } from '@vercel/analytics';
 import './style.css';
 import { FlightTrail, InspectionReadout, birdLabel } from './inspection.js';
 import { DEFAULT_SEED, FLOCKS, MAX_FLOCK_SIZE, Simulation, STATE, STEP } from './simulation.js';
 import { createSliderHelp } from './slider-help.js';
 import { HabitatView } from './view.js';
+
+if (import.meta.env.PROD) {
+  inject({ mode: 'production' });
+}
 
 const byId = (id) => document.getElementById(id);
 const habitat = byId('habitat');
