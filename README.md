@@ -1,4 +1,4 @@
-# Boids Sim
+# Flock Lab
 
 A local Three.js simulation of two flocks sharing a wetland. Each bird steers using Craig Reynolds's Boids rules and manages its own energy and resting behavior.
 
@@ -15,6 +15,7 @@ Open the local URL printed by Vite. The habitat requires a WebGL 2-capable brows
 
 - Disable both features to observe one flock using only the Boids rules. Enable **Energy & resting** to add fatigue and landing. Enable **Second flock** to watch the two groups cross paths while holding their own formations.
 - Move the pointer near a bird as it lands or rests to startle it. On a touchscreen, tap near the bird.
+- Use **ⓘ** beside a flight or energy setting to see what it does. Change **Separation distance** to choose how close flockmates can get before steering away. Select **Inspect bird** to follow its trail, turn on **Neighbor velocities** to compare nearby contributors, or open **Math details** to see the live equation with column vectors.
 - **Reset** restarts the current seed with your current controls. Enter another **Simulation seed** and select **Apply** for a different starting arrangement.
 
 ## Checks

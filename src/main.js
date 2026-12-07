@@ -1,5 +1,7 @@
 import './style.css';
+import { FlightTrail, InspectionReadout, birdLabel } from './inspection.js';
 import { DEFAULT_SEED, FLOCKS, MAX_FLOCK_SIZE, Simulation, STATE, STEP } from './simulation.js';
+import { createSliderHelp } from './slider-help.js';
 import { HabitatView } from './view.js';
 
 const byId = (id) => document.getElementById(id);
@@ -14,6 +16,16 @@ const simulation = new Simulation({
 const settings = simulation.settings;
 const clock = byId('clock');
 const ring = byId('disturbance-ring');
+const inspectButton = byId('inspect-bird');
+const picker = byId('bird-prompt');
+const birdChoice = byId('bird-choice');
+const pickButton = byId('select-bird');
+const neighborVelocities = byId('neighbor-velocities');
+const inspectionReadout = new InspectionReadout(byId('inspection-panel'));
+const workspace = document.querySelector('.workspace');
+const sceneTip = document.querySelector('.scene-tip');
+const trail = new FlightTrail();
+const sliderHelp = createSliderHelp();
 const countElements = FLOCKS.map((flock, index) => {
   const card = byId('flock-' + index);
   card.querySelector('.swatch').style.backgroundColor = flock.color;
@@ -30,6 +42,11 @@ let pointer = null;
 let touchDown = null;
 let pendingDisturbance = null;
 let pulse = null;
+let picking = false;
+let candidates = [];
+let previewBird = null;
+let selectedBird = null;
+let lastInspection = null;
 
 const fixed = (places) => (value) => value.toFixed(places);
 const percent = (value) => Math.round(value * 100) + '%';
@@ -40,7 +57,8 @@ const groups = {
     ['count1', FLOCKS[1].name, 1, MAX_FLOCK_SIZE, 1, String],
   ],
   steering: [
-    ['separation', 'Separation', 0, 3, .05, fixed(2)],
+    ['separation', 'Separation strength', 0, 3, .05, fixed(2)],
+    ['separationDistance', 'Separation distance', 1, 8, .1, (value) => value.toFixed(1) + ' m'],
     ['alignment', 'Alignment', 0, 2, .01, fixed(2)],
     ['cohesion', 'Cohesion', 0, 2, .01, fixed(2)],
     ['speed', 'Flight speed', .65, 1.65, .05, (value) => value.toFixed(2) + '×'],
@@ -60,18 +78,23 @@ const sliders = new Map();
 
 for (const [group, definitions] of Object.entries(groups)) {
   for (const [key, name, min, max, step, format] of definitions) {
-    const label = document.createElement('label');
-    label.className = 'slider';
-    label.htmlFor = key;
+    const slider = document.createElement('div');
+    slider.className = 'slider';
     const title = document.createElement('span');
     title.className = 'slider-title';
-    const caption = document.createElement('span');
+    const caption = document.createElement('label');
     caption.id = key + '-label';
+    caption.htmlFor = key;
     caption.textContent = name;
+    const nameAndHelp = document.createElement('span');
+    nameAndHelp.className = 'slider-name';
+    nameAndHelp.append(caption);
+    const helpButton = sliderHelp.buttonFor(key, name);
+    if (helpButton) nameAndHelp.append(helpButton);
     const output = document.createElement('output');
     output.htmlFor = key;
     output.setAttribute('aria-hidden', 'true');
-    title.append(caption, output);
+    title.append(nameAndHelp, output);
     const input = document.createElement('input');
     input.type = 'range';
     input.id = key;
@@ -89,8 +112,8 @@ for (const [group, definitions] of Object.entries(groups)) {
       }
       refresh();
     });
-    label.append(title, input);
-    byId(group).append(label);
+    slider.append(title, input);
+    byId(group).append(slider);
     sliders.set(key, { input, output, format, min, max });
     syncSlider(key);
   }
@@ -107,6 +130,7 @@ function syncSlider(key) {
 
 const tabs = [byId('flocking-tab'), byId('energy-tab')];
 function selectTab(target, focus = false) {
+  sliderHelp.close();
   for (const tab of tabs) {
     const selected = tab === target;
     tab.setAttribute('aria-selected', String(selected));
@@ -147,6 +171,8 @@ function renderReadout() {
 }
 
 function refresh() {
+  if (selectedBird && !simulation.birds.includes(selectedBird)) clearInspection();
+  if (picking) refreshChoices();
   dirty = true;
   renderReadout();
 }
@@ -177,9 +203,9 @@ function clearDisturbance() {
   ring.hidden = true;
 }
 
-function togglePause() {
+function setPaused(next) {
   if (!view) return;
-  paused = !paused;
+  paused = next;
   accumulator = 0;
   previousFrame = null;
   clearDisturbance();
@@ -187,10 +213,113 @@ function togglePause() {
   byId('pause-label').textContent = paused ? 'Resume' : 'Pause';
   byId('run-state').classList.toggle('is-paused', paused);
   byId('run-label').textContent = paused ? 'Paused' : 'Running';
+  inspectionReadout.update(lastInspection, paused);
 }
-byId('pause').addEventListener('click', togglePause);
+
+byId('pause').addEventListener('click', () => {
+  if (picking) cancelPicking();
+  else setPaused(!paused);
+});
+
+function updateInspectionControls() {
+  inspectButton.textContent = picking ? 'Cancel' : selectedBird ? 'Exit inspection' : 'Inspect bird';
+  inspectButton.classList.toggle('is-active', picking || Boolean(selectedBird));
+  workspace.classList.toggle('is-inspecting', Boolean(selectedBird));
+  habitat.classList.toggle('is-picking', picking);
+  picker.hidden = !picking;
+  sceneTip.hidden = picking;
+}
+
+function clearInspection() {
+  picking = false;
+  candidates = [];
+  previewBird = null;
+  selectedBird = null;
+  lastInspection = null;
+  neighborVelocities.checked = false;
+  trail.reset();
+  inspectionReadout.hide();
+  updateInspectionControls();
+  dirty = true;
+}
+
+function refreshChoices() {
+  const previousChoice = birdChoice.value;
+  candidates = [];
+  for (const bird of simulation.birds) {
+    const point = view.screenPosition(bird.position);
+    if (point && view.isVisible(bird.position)) candidates.push({ bird, point });
+  }
+  const options = candidates.map(({ bird }) => new Option(birdLabel(bird), bird.id));
+  birdChoice.replaceChildren(new Option('Choose a visible bird', ''), ...options);
+  if (candidates.some(({ bird }) => String(bird.id) === previousChoice)) birdChoice.value = previousChoice;
+  if (!candidates.some(({ bird }) => bird === previewBird)) previewBird = null;
+  birdChoice.disabled = candidates.length === 0;
+  pickButton.disabled = !birdChoice.value;
+  byId('bird-prompt-hint').textContent = candidates.length
+    ? 'Pick a bird in the habitat or choose one from the list.'
+    : 'No birds are visible. Resume playback and try again.';
+}
+
+function startPicking() {
+  sliderHelp.close();
+  setPaused(true);
+  picking = true;
+  updateInspectionControls();
+  refreshChoices();
+  if (!birdChoice.disabled) birdChoice.focus({ preventScroll: true });
+  dirty = true;
+}
+
+function cancelPicking() {
+  clearInspection();
+  setPaused(false);
+  inspectButton.focus({ preventScroll: true });
+}
+
+function followBird(bird) {
+  if (!picking || !bird) return;
+  picking = false;
+  previewBird = null;
+  candidates = [];
+  selectedBird = bird;
+  neighborVelocities.checked = false;
+  trail.reset(bird.position, simulation.time);
+  inspectionReadout.show(bird);
+  updateInspectionControls();
+  setPaused(false);
+  inspectButton.focus({ preventScroll: true });
+  dirty = true;
+}
+
+inspectButton.addEventListener('click', () => {
+  if (!view) return;
+  if (picking) cancelPicking();
+  else if (selectedBird) clearInspection();
+  else startPicking();
+});
+neighborVelocities.addEventListener('change', () => { dirty = true; });
+document.addEventListener('keydown', (event) => {
+  if (event.key !== 'Escape' || event.defaultPrevented) return;
+  if (picking) cancelPicking();
+  else if (selectedBird) {
+    clearInspection();
+    inspectButton.focus({ preventScroll: true });
+  }
+});
+birdChoice.addEventListener('change', () => {
+  previewBird = candidates.find(({ bird }) => String(bird.id) === birdChoice.value)?.bird ?? null;
+  pickButton.disabled = !previewBird;
+  dirty = true;
+});
+picker.addEventListener('submit', (event) => {
+  event.preventDefault();
+  const bird = candidates.find(({ bird }) => String(bird.id) === birdChoice.value)?.bird;
+  followBird(bird);
+});
 
 function reset(seed = simulation.seed) {
+  clearInspection();
   simulation.reset(seed);
   byId('seed').value = seed;
   byId('seed').setCustomValidity('');
@@ -219,7 +348,32 @@ function localPoint(event) {
   return { x: event.clientX - rectangle.left, y: event.clientY - rectangle.top };
 }
 
+function birdAt(point, radius) {
+  let nearest = null;
+  let threshold = radius ** 2;
+  for (const candidate of candidates) {
+    const distance = (point.x - candidate.point.x) ** 2 + (point.y - candidate.point.y) ** 2;
+    if (distance < threshold || (distance === threshold && (!nearest || candidate.point.depth < nearest.point.depth))) {
+      nearest = candidate;
+      threshold = distance;
+    }
+  }
+  return nearest?.bird ?? null;
+}
+
+canvas.addEventListener('click', (event) => {
+  if (picking) followBird(birdAt(localPoint(event), event.pointerType === 'touch' || touch.matches ? 28 : 17));
+});
 canvas.addEventListener('pointermove', (event) => {
+  if (picking) {
+    if (event.pointerType === 'touch') return;
+    const candidate = birdAt(localPoint(event), 17);
+    if (candidate !== previewBird) {
+      previewBird = candidate;
+      dirty = true;
+    }
+    return;
+  }
   if (paused || event.pointerType === 'touch' || !settings.energy) return;
   const next = localPoint(event);
   if (pointer && next.x === pointer.x && next.y === pointer.y) return;
@@ -227,7 +381,13 @@ canvas.addEventListener('pointermove', (event) => {
   pendingDisturbance = { from: pendingDisturbance?.from ?? pointer ?? next, to: next };
   pointer = next;
 });
-canvas.addEventListener('pointerleave', () => { pointer = null; });
+canvas.addEventListener('pointerleave', () => {
+  pointer = null;
+  if (picking) {
+    previewBird = candidates.find(({ bird }) => String(bird.id) === birdChoice.value)?.bird ?? null;
+    dirty = true;
+  }
+});
 canvas.addEventListener('pointerdown', (event) => {
   if (paused || event.pointerType !== 'touch') return;
   touchDown = { id: event.pointerId, ...localPoint(event) };
@@ -286,6 +446,7 @@ function resize() {
   const width = Math.max(1, canvas.clientWidth);
   const height = Math.max(1, canvas.clientHeight);
   view.resize(width, height);
+  if (picking) refreshChoices();
   dirty = true;
 }
 
@@ -297,14 +458,19 @@ function animate(now) {
     applyDisturbance();
     accumulator = Math.min(accumulator + elapsed, STEP * 5);
     while (accumulator + 1e-9 >= STEP) {
-      simulation.step();
+      lastInspection = simulation.step(selectedBird?.id);
+      if (selectedBird) trail.sample(selectedBird.position, simulation.time);
       accumulator -= STEP;
       dirty = true;
     }
     if (simulation.time - lastReadout > 0.18) renderReadout();
   }
   if (dirty) {
-    view.draw(simulation.birds, simulation.time);
+    inspectionReadout.update(lastInspection, paused);
+    view.draw(simulation.birds, simulation.time, {
+      bird: selectedBird, tick: lastInspection, trail: trail.points, preview: previewBird,
+      showNeighborVelocities: neighborVelocities.checked,
+    });
     dirty = false;
   }
   requestAnimationFrame(animate);
@@ -321,5 +487,6 @@ try {
   console.error(error);
   byId('scene-error').hidden = false;
   byId('pause').disabled = true;
+  inspectButton.disabled = true;
   byId('run-label').textContent = 'Unavailable';
 }

@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#13241f" />
     <meta name="description" content="A live Three.js habitat for observing flocking, fatigue, and flight." />
-    <title>Boids Sim · Bird Flocking Simulator</title>
+    <title>Flock Lab — An Interactive Boids Simulator</title>
   </head>
   <body>
     <div class="app">
@@ -14,10 +14,11 @@
           <div class="mark" aria-hidden="true"><i></i><i></i></div>
           <div>
             <p class="eyebrow">Bird behavior simulator</p>
-            <h1>Boids Sim</h1>
+            <h1>Flock Lab</h1>
           </div>
         </div>
         <div class="actions">
+          <button class="button inspect-button" id="inspect-bird" type="button">Inspect bird</button>
           <button class="button" id="reset" type="button"><span class="reset-icon" aria-hidden="true">↻</span> Reset</button>
           <button class="button button-primary" id="pause" type="button">
             <span class="play-icon" aria-hidden="true"></span><span id="pause-label">Pause</span>
@@ -40,8 +41,16 @@
               </div>
             </div>
             <p class="scene-tip"><span class="pointer-icon" aria-hidden="true"></span><span id="disturbance-tip">Move near a resting bird to startle it.</span></p>
+            <form class="bird-prompt" id="bird-prompt" hidden>
+              <label id="bird-prompt-label" for="bird-choice">Select a bird</label>
+              <p id="bird-prompt-hint">Pick a bird in the habitat or choose one from the list.</p>
+              <div class="bird-picker">
+                <select id="bird-choice" aria-labelledby="bird-prompt-label" aria-describedby="bird-prompt-hint"></select>
+                <button class="button" id="select-bird" type="submit" disabled>Follow</button>
+              </div>
+            </form>
             <span class="disturbance-ring" id="disturbance-ring" aria-hidden="true" hidden></span>
-            <p class="scene-error" id="scene-error" role="alert" hidden>Boids Sim needs WebGL 2 to render the habitat. Try a browser with hardware acceleration enabled.</p>
+            <p class="scene-error" id="scene-error" role="alert" hidden>Flock Lab needs WebGL 2 to render the habitat. Try a browser with hardware acceleration enabled.</p>
           </div>
 
           <div class="readout" aria-label="Live bird counts">
@@ -56,7 +65,63 @@
           </div>
         </section>
 
-        <aside class="controls" aria-labelledby="controls-title">
+        <div class="field-rail">
+          <aside class="inspection-panel" id="inspection-panel" aria-labelledby="inspection-title" hidden>
+            <header class="inspection-heading">
+              <div><p id="inspection-title" class="eyebrow">Bird inspector</p><h2 data-inspect="name"></h2></div>
+              <span class="inspection-state" data-inspect="state"></span>
+            </header>
+            <div class="inspection-summary">
+              <div class="inspection-speed"><strong data-inspect="speed"></strong><span>m/s</span></div>
+            </div>
+            <div data-inspect="content" hidden>
+              <p class="inspection-target" data-inspect="target" hidden></p>
+              <dl class="inspection-zones">
+                <div data-zone="flockmates"><dt>Matching the flock</dt><dd></dd></div>
+                <div data-zone="separation"><dt>Keeping space</dt><dd></dd></div>
+                <div data-zone="cross"><dt>Avoiding the other flock</dt><dd></dd></div>
+              </dl>
+              <label class="feature inspection-velocities">
+                <strong>Neighbor velocities</strong>
+                <input id="neighbor-velocities" type="checkbox" role="switch" />
+              </label>
+              <details class="inspection-detail" data-inspect="math">
+                <summary>Math details</summary>
+                <p class="inspection-note" data-inspect="status"></p>
+                <p class="inspection-note" data-inspect="paused" hidden>Slider changes appear here after playback resumes.</p>
+                <code class="inspection-math" data-inspect="equation"></code>
+                <div class="inspection-math numeric-equation" data-inspect="numeric">
+                  <code data-inspect="numericLead"></code>
+                  <div class="equation-terms" data-inspect="equationTerms"></div>
+                  <code>)</code>
+                </div>
+                <div data-inspect="recovery" hidden>
+                  <code class="inspection-math" data-inspect="recoveryEquation"></code>
+                  <p class="inspection-note" data-inspect="recoveryDefinition"></p>
+                </div>
+                <div class="inspection-result"><span aria-label="Acceleration approximately">a ≈</span><span data-inspect="result"></span><span>m/s²</span></div>
+                <p class="inspection-note" data-inspect="capStatus" hidden></p>
+                <p class="inspection-note">Vectors read x, y, z from top to bottom. Values rounded to 2 decimals.</p>
+                <dl class="equation-definitions" data-inspect="definitions">
+                  <div data-inspect="baseDefinition" hidden><dt>Base steering, k(v<sub>target</sub> − v₀)</dt><dd>The difference between the target and current velocity, scaled by the bird’s response.</dd></div>
+                  <div><dt>Separation, S</dt><dd>Away arrows from flockmates inside rₛ are scaled by 1 − d/rₛ, where d is distance. Their sum is limited to length 2.5.</dd></div>
+                  <div data-inspect="alignmentDefinition"><dt>Alignment, A</dt><dd>Average nearby flockmate velocity minus this bird’s velocity.</dd></div>
+                  <div data-inspect="cohesionDefinition"><dt>Cohesion, C</dt><dd>Average nearby flockmate position minus this bird’s position.</dd></div>
+                  <div><dt>Other steering, O</dt><dd data-inspect="otherDefinition"></dd></div>
+                </dl>
+                <p class="inspection-note" data-inspect="radii"></p>
+                <details class="base-equation" data-inspect="more">
+                  <summary>More calculations</summary>
+                  <code class="inspection-math" data-inspect="baseEquation"></code>
+                  <code class="inspection-vector" data-inspect="targetMath" hidden></code>
+                  <code class="inspection-math" data-inspect="motion"></code>
+                  <div class="inspection-motion"><code data-inspect="before"></code><code data-inspect="integrated"></code><code data-inspect="after" hidden></code></div>
+                  <p class="inspection-note" data-inspect="corrections"></p>
+                </details>
+              </details>
+            </div>
+          </aside>
+          <aside class="controls" aria-labelledby="controls-title">
           <header class="panel-heading"><h2 id="controls-title">Field controls</h2><p>Adjust the simulation as it runs.</p></header>
           <div class="features">
             <label class="feature">
@@ -86,7 +151,8 @@
             <label for="seed">Simulation seed</label>
             <div><input id="seed" type="text" inputmode="numeric" pattern="[0-9]+" maxlength="10" required autocomplete="off" value="2411" /><button class="button" type="submit">Apply</button></div>
           </form>
-        </aside>
+          </aside>
+        </div>
       </main>
       <footer class="footer"><span>Live agent-based simulation</span><span>60 Hz simulation step</span></footer>
     </div>

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { createLandscape } from './landscape.js';
+import { InspectionView } from './inspection-view.js';
 import { FLOCKS, MAX_FLOCK_SIZE, STATE } from './simulation.js';
 
 const bodyMaterial = () => new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, flatShading: true });
@@ -105,6 +106,7 @@ export class HabitatView {
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.landscape = createLandscape(this.scene);
     this.batches = makeBirdBatches(this.scene);
+    this.inspectionView = new InspectionView(this.scene, this.camera);
     this.body = new THREE.Object3D();
     this.wing = new THREE.Object3D();
     this.wingMatrix = new THREE.Matrix4();
@@ -130,7 +132,7 @@ export class HabitatView {
     this.renderer.setSize(width, height, false);
   }
 
-  draw(birds, time) {
+  draw(birds, time, inspection) {
     const count = [0, 0];
     for (const bird of birds) {
       const index = count[bird.flock]++;
@@ -168,13 +170,14 @@ export class HabitatView {
       }
     }
     this.landscape.water.uniforms.time.value = time;
+    this.inspectionView.draw(birds, time, inspection);
     this.renderer.render(this.scene, this.camera);
   }
 
   screenPosition(position) {
     const projected = this.projected.copy(position).project(this.camera);
     if (Math.abs(projected.x) > 1 || Math.abs(projected.y) > 1 || Math.abs(projected.z) > 1) return null;
-    return { x: (projected.x + 1) * .5 * this.width, y: (1 - projected.y) * .5 * this.height };
+    return { x: (projected.x + 1) * .5 * this.width, y: (1 - projected.y) * .5 * this.height, depth: projected.z };
   }
 
   isVisible(position) {

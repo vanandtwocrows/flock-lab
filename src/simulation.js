@@ -5,8 +5,8 @@ export const STEP = 1 / 60;
 export const DEFAULT_SEED = 2411;
 export const MAX_FLOCK_SIZE = 150;
 export const FLOCKS = [
-  { name: 'Swallows', color: '#ffab77', speed: 13.0, flap: 9.2, perchBias: 11, size: 0.96 },
-  { name: 'Starlings', color: '#bce6df', speed: 10.3, flap: 6.9, perchBias: 3, size: 1.06 },
+  { name: 'Swallows', birdName: 'Swallow', color: '#ffab77', speed: 13.0, flap: 9.2, perchBias: 11, size: 0.96 },
+  { name: 'Starlings', birdName: 'Starling', color: '#bce6df', speed: 10.3, flap: 6.9, perchBias: 3, size: 1.06 },
 ];
 export const DEFAULT_SETTINGS = {
   count0: 80,
@@ -14,6 +14,7 @@ export const DEFAULT_SETTINGS = {
   energy: true,
   secondFlock: true,
   separation: 1.55,
+  separationDistance: 3.5,
   alignment: 0.52,
   cohesion: 0.58,
   speed: 1,
@@ -32,8 +33,18 @@ export const STATE = {
   TAKEOFF: 'takingOff',
 };
 
-const SEPARATION_RADIUS = 3.5;
-const CROSS_RADIUS = 2.05;
+export const FLIGHT_RULES = {
+  crossRadius: 2.05,
+  separationScale: 4.6,
+  crossWeight: 9,
+  separationLimit: 2.5,
+  crossLimit: 2,
+  accelerationLimit: 32,
+  speedLimitScale: 1.25,
+  cruiseSpeedScale: 0.8,
+};
+export const ENERGY_RULES = { minEffort: 0.35, maxEffort: 1.5, baseCost: 0.7, effortCost: 0.3 };
+const { crossRadius } = FLIGHT_RULES;
 const EPSILON = 1e-6;
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 
@@ -86,8 +97,9 @@ export function createForces() {
 }
 
 // Reads only positions and velocities from the current tick.
-export function measureForces(bird, neighbors, radius, result) {
+export function measureForces(bird, neighbors, radius, result, inspection, separationDistance = DEFAULT_SETTINGS.separationDistance) {
   const { separation, crossSeparation, alignment, cohesion } = result;
+  const contributors = inspection?.contributors;
   separation.setScalar(0);
   crossSeparation.setScalar(0);
   alignment.setScalar(0);
@@ -102,8 +114,13 @@ export function measureForces(bird, neighbors, radius, result) {
     const differenceY = origin.y - neighbor.position.y;
     const differenceZ = origin.z - neighbor.position.z;
     const distanceSquared = differenceX ** 2 + differenceY ** 2 + differenceZ ** 2;
-    const avoidanceRadius = sameFlock ? SEPARATION_RADIUS : CROSS_RADIUS;
-    if (distanceSquared < avoidanceRadius ** 2) {
+    const avoidanceRadius = sameFlock ? separationDistance : crossRadius;
+    const avoidanceGroup = sameFlock ? 'separation' : 'cross';
+    const avoidsNeighbor = distanceSquared < avoidanceRadius ** 2;
+    const inNeighborRadius = distanceSquared <= radiusSquared;
+    const followsNeighbor = sameFlock && inNeighborRadius && neighbor.state === STATE.FLYING;
+    if (avoidsNeighbor) {
+      contributors?.[avoidanceGroup]?.push(neighbor.id);
       const force = sameFlock ? separation : crossSeparation;
       if (distanceSquared < EPSILON) {
         force.x += bird.id < neighbor.id ? -1 : 1;
@@ -115,18 +132,23 @@ export function measureForces(bird, neighbors, radius, result) {
         force.z += differenceZ * factor;
       }
     }
-    if (sameFlock && distanceSquared <= radiusSquared && neighbor.state === STATE.FLYING) {
+    if (followsNeighbor) {
+      contributors?.flockmates?.push(neighbor.id);
       alignment.add(neighbor.velocity);
       cohesion.add(neighbor.position);
       flockmates++;
+    }
+    if (contributors && inNeighborRadius
+      && ((avoidsNeighbor && contributors[avoidanceGroup]) || (followsNeighbor && contributors.flockmates))) {
+      inspection.velocityNeighbors.push(neighbor);
     }
   }
   if (flockmates > 0) {
     alignment.divideScalar(flockmates).sub(bird.velocity);
     cohesion.divideScalar(flockmates).sub(origin);
   }
-  separation.clampLength(0, 2.5);
-  crossSeparation.clampLength(0, 2);
+  separation.clampLength(0, FLIGHT_RULES.separationLimit);
+  crossSeparation.clampLength(0, FLIGHT_RULES.crossLimit);
   return result;
 }
 
@@ -253,18 +275,24 @@ export class Simulation {
     return true;
   }
 
-  updateState(bird) {
+  updateState(bird, inspection) {
     const { state, energy } = bird;
     const age = this.time - bird.stateTime;
     if (state === STATE.TAKEOFF && age >= 1.28) this.changeState(bird, STATE.FLYING);
     if (!this.settings.energy) return;
     if (state === STATE.RESTING) {
-      bird.energy = Math.min(1, energy + this.settings.recovery * bird.recovery * STEP);
+      const change = this.settings.recovery * bird.recovery * STEP;
+      bird.energy = Math.min(1, energy + change);
+      if (inspection) inspection.energy = {
+        before: energy, after: bird.energy, recovery: change / STEP, threshold: this.settings.recovered,
+      };
       if (bird.energy >= this.settings.recovered) this.takeOff(bird);
       return;
     }
-    const effort = clamp(bird.velocity.length() / FLOCKS[bird.flock].speed, 0.35, 1.5);
-    bird.energy = Math.max(0, energy - this.settings.drain * bird.fatigue * (0.7 + 0.3 * effort) * STEP);
+    const effort = clamp(bird.velocity.length() / FLOCKS[bird.flock].speed, ENERGY_RULES.minEffort, ENERGY_RULES.maxEffort);
+    const change = this.settings.drain * bird.fatigue * (ENERGY_RULES.baseCost + ENERGY_RULES.effortCost * effort) * STEP;
+    bird.energy = Math.max(0, energy - change);
+    if (inspection) inspection.energy = { before: energy, after: bird.energy, drain: change / STEP };
     if (state === STATE.FLYING && bird.energy <= this.settings.tired && this.time >= bird.retryAt) {
       const spot = this.findSpot(bird);
       if (spot) {
@@ -280,73 +308,135 @@ export class Simulation {
     }
   }
 
-  steer(bird) {
+  steer(bird, inspection) {
     const { position, velocity, state, acceleration } = bird;
+    const { separationDistance, radius } = this.settings;
     acceleration.setScalar(0);
+    const flying = state === STATE.FLYING;
+    if (inspection) {
+      const { separation, alignment, cohesion } = this.settings;
+      inspection.state = state;
+      inspection.positionBefore = position.clone();
+      inspection.velocityBefore = velocity.clone();
+      inspection.weights = { separation, alignment, cohesion };
+      inspection.distances = { separation: separationDistance, flockmates: radius };
+      inspection.radii = {
+        flockmates: flying && (alignment !== 0 || cohesion !== 0) ? radius : 0,
+        separation: state !== STATE.RESTING && separation !== 0 ? separationDistance : 0,
+        cross: state !== STATE.RESTING ? crossRadius : 0,
+      };
+      inspection.contributors = Object.fromEntries(Object.keys(inspection.radii).map((key) => [
+        key, inspection.radii[key] > 0 ? [] : null,
+      ]));
+      inspection.terms = {};
+    }
     if (state === STATE.RESTING) return;
     this.grid.neighbors(position, this.neighbors);
     const { separation, crossSeparation, alignment, cohesion } = measureForces(
-      bird, this.neighbors, this.settings.radius, this.forces,
+      bird, this.neighbors, radius, this.forces, inspection, separationDistance,
     );
     const speed = FLOCKS[bird.flock].speed * this.settings.speed;
     const desired = this.desired;
-    if (state === STATE.FLYING) {
+    let gain;
+    if (flying) {
       const drift = bird.phase + this.time * 0.32;
-      desired.copy(bird.heading).multiplyScalar(speed * 0.8);
+      desired.copy(bird.heading).multiplyScalar(speed * FLIGHT_RULES.cruiseSpeedScale);
       desired.y = Math.cos(drift) * 1.4;
-      acceleration.copy(desired).sub(velocity).multiplyScalar(0.85);
+      gain = 0.85;
+      acceleration.copy(desired).sub(velocity).multiplyScalar(gain);
       acceleration.x += Math.cos(drift * 0.71) * 1.1;
       acceleration.z += Math.sin(drift * 0.84) * 1.1;
       acceleration.y += ((bird.flock === 0 ? 15 : 18) - position.y) * 0.27;
-      acceleration.addScaledVector(alignment, this.settings.alignment);
-      acceleration.addScaledVector(cohesion, this.settings.cohesion);
     } else if (state === STATE.TAKEOFF) {
       desired.copy(bird.heading).multiplyScalar(speed * 0.65);
       desired.y = 4.3;
-      acceleration.copy(desired).sub(velocity).multiplyScalar(2);
+      gain = 2;
+      acceleration.copy(desired).sub(velocity).multiplyScalar(gain);
     } else {
       const spot = bird.landingSpot.position;
       desired.copy(spot);
       if (state === STATE.SEEKING) desired.y += 4;
+      if (inspection) inspection.target = { position: desired.clone(), kind: bird.landingSpot.kind };
       desired.sub(position);
       const landing = state === STATE.LANDING;
       desired.multiplyScalar(landing ? 1.28 : 1.12).clampLength(0, landing ? 4.4 : speed * 0.85);
-      acceleration.copy(desired).sub(velocity).multiplyScalar(landing ? 4.9 : 3.0);
+      gain = landing ? 4.9 : 3.0;
+      acceleration.copy(desired).sub(velocity).multiplyScalar(gain);
     }
-    acceleration.addScaledVector(separation, this.settings.separation * 4.6);
-    acceleration.addScaledVector(crossSeparation, 9);
+    if (inspection) {
+      inspection.terms.base = acceleration.clone();
+      inspection.base = { gain, targetVelocity: desired.clone() };
+    }
+    if (flying) {
+      acceleration.addScaledVector(alignment, this.settings.alignment);
+      acceleration.addScaledVector(cohesion, this.settings.cohesion);
+    }
+    const separationWeight = this.settings.separation * FLIGHT_RULES.separationScale;
+    acceleration.addScaledVector(separation, separationWeight);
+    acceleration.addScaledVector(crossSeparation, FLIGHT_RULES.crossWeight);
     const edge = (value, limit) => Math.sign(value) * Math.max(0, Math.abs(value) - limit) * 1.45;
-    acceleration.x -= edge(position.x, BOUNDS.x - 14);
-    acceleration.z -= edge(position.z, BOUNDS.z - 12);
-    acceleration.y -= Math.max(0, position.y - (BOUNDS.ceiling - 8)) * 1.55;
-    if (state === STATE.FLYING) {
+    const boundaryX = edge(position.x, BOUNDS.x - 14);
+    const boundaryZ = edge(position.z, BOUNDS.z - 12);
+    const boundaryY = Math.max(0, position.y - (BOUNDS.ceiling - 8)) * 1.55;
+    acceleration.x -= boundaryX;
+    acceleration.z -= boundaryZ;
+    acceleration.y -= boundaryY;
+    let clearance = 0;
+    if (flying) {
       const lookAhead = this.surfaceAt(position.x + velocity.x * 0.6, position.z + velocity.z * 0.6);
-      acceleration.y += Math.max(0, lookAhead + 5 - position.y) * 3;
+      clearance = Math.max(0, lookAhead + 5 - position.y) * 3;
+      acceleration.y += clearance;
     }
-    acceleration.clampLength(0, 32);
+    if (inspection) {
+      inspection.ruleVectors = { separation: separation.clone() };
+      if (flying) {
+        inspection.ruleVectors.alignment = alignment.clone();
+        inspection.ruleVectors.cohesion = cohesion.clone();
+        inspection.terms.alignment = alignment.clone().multiplyScalar(this.settings.alignment);
+        inspection.terms.cohesion = cohesion.clone().multiplyScalar(this.settings.cohesion);
+      }
+      inspection.terms.separation = separation.clone().multiplyScalar(separationWeight);
+      inspection.terms.cross = crossSeparation.clone().multiplyScalar(FLIGHT_RULES.crossWeight);
+      inspection.terms.boundary = new Vector3(-boundaryX, -boundaryY, -boundaryZ);
+      if (flying) inspection.terms.clearance = new Vector3(0, clearance, 0);
+      inspection.uncappedAcceleration = acceleration.clone();
+    }
+    acceleration.clampLength(0, FLIGHT_RULES.accelerationLimit);
   }
 
   surfaceAt(x, z) {
     return Math.max(WATER, terrainHeight(x, z));
   }
 
-  move(bird) {
+  move(bird, inspection) {
     const { position, velocity, state } = bird;
     if (state === STATE.RESTING) return;
+    const speedLimit = FLOCKS[bird.flock].speed * this.settings.speed * FLIGHT_RULES.speedLimitScale;
     velocity.addScaledVector(bird.acceleration, STEP);
-    velocity.clampLength(0, FLOCKS[bird.flock].speed * this.settings.speed * 1.25);
+    if (inspection) {
+      inspection.speedLimit = speedLimit;
+      inspection.speedCapped = velocity.lengthSq() > speedLimit ** 2;
+    }
+    velocity.clampLength(0, speedLimit);
     position.addScaledVector(velocity, STEP);
+    if (inspection) {
+      inspection.integratedVelocity = velocity.clone();
+      inspection.integratedPosition = position.clone();
+    }
     const floor = this.surfaceAt(position.x, position.z) + (state === STATE.FLYING ? 1.8 : 0.25);
     if (position.y < floor) {
+      inspection?.corrections.push('Surface clearance');
       position.y = floor;
       velocity.y = Math.max(0, velocity.y);
     }
     if (position.y > BOUNDS.ceiling) {
+      inspection?.corrections.push('Ceiling');
       position.y = BOUNDS.ceiling;
       velocity.y = Math.min(0, velocity.y);
     }
     for (const axis of ['x', 'z']) {
       if (Math.abs(position[axis]) > BOUNDS[axis]) {
+        inspection?.corrections.push(axis.toUpperCase() + ' boundary');
         position[axis] = Math.sign(position[axis]) * BOUNDS[axis];
         velocity[axis] *= -0.5;
       }
@@ -363,18 +453,30 @@ export class Simulation {
         this.changeState(bird, STATE.LANDING);
       }
     } else if (state === STATE.LANDING && position.distanceTo(bird.landingSpot.position) < 0.32 && velocity.length() < 1.4) {
+      inspection?.corrections.push('Settled onto landing spot');
       position.copy(bird.landingSpot.position);
       velocity.setScalar(0);
       this.changeState(bird, STATE.RESTING);
     }
   }
 
-  step() {
+  step(inspectedBirdId) {
     this.time += STEP;
-    for (const bird of this.birds) this.updateState(bird);
-    this.grid.rebuild(this.birds, Math.max(this.settings.radius, SEPARATION_RADIUS));
-    for (const bird of this.birds) this.steer(bird);
-    for (const bird of this.birds) this.move(bird);
+    const selected = inspectedBirdId == null ? null : this.birds.find((bird) => bird.id === inspectedBirdId);
+    const inspection = selected ? { time: this.time, corrections: [], velocityNeighbors: [] } : null;
+    for (const bird of this.birds) this.updateState(bird, bird === selected ? inspection : null);
+    this.grid.rebuild(this.birds, Math.max(this.settings.radius, this.settings.separationDistance, crossRadius));
+    for (const bird of this.birds) this.steer(bird, bird === selected ? inspection : null);
+    for (const bird of this.birds) this.move(bird, bird === selected ? inspection : null);
+    if (!inspection) return null;
+    inspection.acceleration = selected.acceleration.clone();
+    inspection.velocity = selected.velocity.clone();
+    inspection.position = selected.position.clone();
+    inspection.stateAfter = selected.state;
+    inspection.velocityNeighbors = inspection.velocityNeighbors.map(({ id, position, velocity }) => ({
+      id, position: position.clone(), velocity: velocity.clone(),
+    }));
+    return inspection;
   }
 
   counts() {
