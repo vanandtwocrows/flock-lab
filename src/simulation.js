@@ -11,7 +11,7 @@ export const FLOCKS = [
 export const DEFAULT_SETTINGS = {
   count0: 80,
   count1: 50,
-  energy: true,
+  energy: false,
   secondFlock: true,
   separation: 1.55,
   separationDistance: 3.5,

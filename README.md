@@ -13,7 +13,7 @@ npm run dev
 
 Open the local URL printed by Vite. The habitat requires a WebGL 2-capable browser.
 
-- Disable both features to observe one flock using only the Boids rules. Enable **Energy & resting** to add fatigue and landing. Enable **Second flock** to watch the two groups cross paths while holding their own formations.
+- Both flocks start in the air. Turn off **Second flock** to watch swallows on their own, or turn on **Energy & resting** to add fatigue and landing.
 - Move the pointer near a bird as it lands or rests to startle it. On a touchscreen, tap near the bird.
 - Use **ⓘ** beside a flight or energy setting to see what it does. Change **Separation distance** to choose how close flockmates can get before steering away. Select **Inspect bird** to follow its trail, turn on **Neighbor velocities** to compare nearby contributors, or open **Math details** to see the live equation with column vectors.
 - **Reset** restarts the current seed with your current controls. Enter another **Simulation seed** and select **Apply** for a different starting arrangement.

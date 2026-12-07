@@ -178,14 +178,16 @@ function refresh() {
 }
 
 function updateFeatureControls() {
+  byId('secondFlock').checked = settings.secondFlock;
+  byId('energy').checked = settings.energy;
   byId('flock-off').hidden = settings.secondFlock;
   sliders.get('count1').input.disabled = !settings.secondFlock;
   const action = touch.matches ? 'Tap a resting bird' : 'Move near a resting bird';
   byId('disturbance-tip').textContent = settings.energy
     ? action + ' to startle it.'
-    : 'Enable energy & resting to see birds land.';
+    : 'Enable Energy & resting to see birds land.';
 }
-for (const key of ['energy', 'secondFlock']) {
+for (const key of ['secondFlock', 'energy']) {
   byId(key).addEventListener('change', (event) => {
     simulation.configure(key, event.target.checked);
     updateFeatureControls();

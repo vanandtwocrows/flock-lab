@@ -63,7 +63,7 @@ test('inspection records the exact forces, contributors and motion constraints o
 });
 
 test('resting birds report recovery with no active steering and ground corrections are recorded', () => {
-  const simulation = new Simulation({ settings: { count0: 1, count1: 0 } });
+  const simulation = new Simulation({ settings: { count0: 1, count1: 0, energy: true } });
   const [bird] = simulation.birds;
   bird.state = STATE.RESTING;
   bird.velocity.setScalar(0);
@@ -88,7 +88,7 @@ test('resting birds report recovery with no active steering and ground correctio
 
 test('approach inspection shows the actual landing target and active avoidance rules', () => {
   const simulation = new Simulation({
-    settings: { count0: 1, count1: 0 },
+    settings: { count0: 1, count1: 0, energy: true },
     spots: [{ kind: 'branch', position: [0, 7, 0] }],
   });
   const [bird] = simulation.birds;
@@ -213,8 +213,8 @@ test('dense flocks draw all moving contributors on the selected bird’s velocit
 });
 
 test('recording inspection is observational over a seeded run', () => {
-  const normal = new Simulation();
-  const inspected = new Simulation();
+  const normal = new Simulation({ settings: { energy: true } });
+  const inspected = new Simulation({ settings: { energy: true } });
   for (let i = 0; i < 60 * 28; i++) {
     normal.step();
     inspected.step(i % inspected.birds.length);

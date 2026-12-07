@@ -46,7 +46,7 @@ function runUntil(simulation, predicate, seconds = 12) {
 function setupLanding(kind = 'branch', count = 1) {
   const y = kind === 'branch' ? 6 : terrainHeight(0, 10) + LANDING_HEIGHT;
   const simulation = new Simulation({
-    settings: { count0: count, count1: 0 },
+    settings: { count0: count, count1: 0, energy: true },
     spots: [{ kind, position: [0, y, 10] }],
   });
   for (const bird of simulation.birds) {
@@ -154,8 +154,17 @@ test('reset clears reservations and replays the same starting state with current
   assert.notDeepEqual(snapshot(), after);
 });
 
-test('the default seed produces both surface landings, natural takeoff, and cross-flock encounters', () => {
+test('energy starts off and enabling it allows both surface landings, natural takeoff, and cross-flock encounters', () => {
   const simulation = new Simulation();
+  assert.equal(simulation.settings.energy, false);
+  assert.equal(simulation.settings.secondFlock, true);
+  const [bird] = simulation.birds;
+  bird.energy = .1;
+  simulation.step();
+  assert.equal(bird.energy, .1);
+  assert.equal(bird.state, STATE.FLYING);
+  simulation.reset();
+  simulation.configure('energy', true);
   const surfaces = new Set();
   let firstRest = Infinity;
   let naturalTakeoff = false;

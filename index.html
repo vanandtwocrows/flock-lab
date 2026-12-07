@@ -40,7 +40,7 @@
                 <time id="clock">00:00</time>
               </div>
             </div>
-            <p class="scene-tip"><span class="pointer-icon" aria-hidden="true"></span><span id="disturbance-tip">Move near a resting bird to startle it.</span></p>
+            <p class="scene-tip"><span class="pointer-icon" aria-hidden="true"></span><span id="disturbance-tip">Enable Energy &amp; resting to see birds land.</span></p>
             <form class="bird-prompt" id="bird-prompt" hidden>
               <label id="bird-prompt-label" for="bird-choice">Select a bird</label>
               <p id="bird-prompt-hint">Pick a bird in the habitat or choose one from the list.</p>
@@ -125,12 +125,12 @@
           <header class="panel-heading"><h2 id="controls-title">Field controls</h2><p>Adjust the simulation as it runs.</p></header>
           <div class="features">
             <label class="feature">
-              <span><strong>Energy &amp; resting</strong><small>Birds land when tired.</small></span>
-              <input id="energy" type="checkbox" role="switch" checked />
-            </label>
-            <label class="feature">
               <span><strong>Second flock</strong><small>Add the starlings.</small></span>
               <input id="secondFlock" type="checkbox" role="switch" checked />
+            </label>
+            <label class="feature">
+              <span><strong>Energy &amp; resting</strong><small>Birds land when tired.</small></span>
+              <input id="energy" type="checkbox" role="switch" />
             </label>
           </div>
           <div class="tabs" role="tablist" aria-label="Field settings">
